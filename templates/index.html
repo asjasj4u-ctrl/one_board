@@ -1,216 +1,80 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar">
 <head>
 <meta charset="UTF-8">
-<title>One Board</title>
-
+<title>لوحة الأسعار</title>
+<link rel="stylesheet" href="/static/style.css">
 <style>
-body { font-family: Arial; margin:20px; direction:rtl; background:#f9f9f9; }
-table { border-collapse: collapse; width:100%; display:block; }
-th, td { border: 1px solid black; padding: 6px; text-align: center; background: white; }
-th { background-color: #3399ff; color:white; position: sticky; top:0; }
-.lowest { background-color: #b3ff66 !important; }
-
-tbody { display:block; max-height:400px; overflow-y:auto; }
-thead, tbody tr { display:table; width:100%; table-layout:fixed; }
-
-input.price-input {
-    width:70px;
-    text-align:center;
-    border:1px solid #000;
-    appearance:none;
-}
-input::-webkit-inner-spin-button,
-input::-webkit-outer-spin-button { -webkit-appearance:none; }
-
-.message-box {
-    background:#fff176;
-    padding:10px;
-    margin-top:10px;
-    min-height:220px;
-    border:2px inset black;
-    white-space:pre-line;
-    font-family:monospace;
-    overflow-y:auto;
-}
-
-.controls, .msg-controls { margin-top:10px; }
-button { padding:4px 8px; margin:2px; cursor:pointer; }
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button {-webkit-appearance: none; margin: 0;}
+input[type=number] {-moz-appearance: textfield;}
+#messageBox { border: 1px solid #ccc; padding:10px; margin-top:10px; width:100%; min-height:100px; max-height:200px; overflow-y:auto; }
+#adminPanel { border:1px solid #666; padding:10px; margin-top:20px; background-color:#f9f9f9; }
+#adminPanel select, #adminPanel input { margin:5px; }
 </style>
 </head>
-
 <body>
+<h2>لوحة الأسعار</h2>
 
-<h2>لوحة عرض المنتجات والأسعار</h2>
-
-<div class="controls">
-    <button onclick="undo()">تراجع</button>
-    <button onclick="redo()">الأمام</button>
-    <button onclick="saveData()">حفظ</button>
+<div id="controls">
+    <button id="saveBtn">حفظ</button>
+    <button id="undoBtn">تراجع</button>
+    <button id="redoBtn">إعادة</button>
 </div>
 
-<table>
-<thead>
-<tr>
-    <th>المنتج</th>
-    <th>السعر الأساسي</th>
-    <th>المنافس <button onclick="clearStore(0)">مسح</button></th>
-    <th>الدكان <button onclick="clearStore(1)">مسح</button></th>
-    <th>العثيم <button onclick="clearStore(2)">مسح</button></th>
-    <th>كيان <button onclick="clearStore(3)">مسح</button></th>
-    <th>بنده <button onclick="clearStore(4)">مسح</button></th>
-    <th>أمازون <button onclick="clearStore(5)">مسح</button></th>
-    <th>متاجر السعودية <button onclick="clearStore(6)">مسح</button></th>
-</tr>
-</thead>
-<tbody id="product-body"></tbody>
+<table id="priceTable">
+    <thead>
+        <tr>
+            <th>المنتج</th>
+            {% for store in stores %}<th>{{ store['name'] }}</th>{% endfor %}
+        </tr>
+    </thead>
+    <tbody>
+        {% for product in products %}
+        <tr data-product-id="{{ product['id'] }}">
+            <td>{{ product['name'] }}</td>
+            {% for store in stores %}
+            <td><input type="number" class="price-cell" data-store-id="{{ store['id'] }}" value=""></td>
+            {% endfor %}
+        </tr>
+        {% endfor %}
+    </tbody>
 </table>
 
-<div class="message-box" id="message-box">رسالتك التسويقية ستظهر هنا...</div>
+<div id="messageBox"></div>
+<button id="prevMsg">السابق</button>
+<button id="nextMsg">التالي</button>
+<button id="copyMsg">نسخ الرسالة</button>
 
-<div class="msg-controls">
-    <button onclick="prevMsg()">السابق</button>
-    <button onclick="nextMsg()">التالي</button>
-    <button onclick="copyMsg()">نسخ</button>
+<div id="adminPanel">
+<h3>لوحة الإدارة</h3>
+
+<!-- إدارة المتاجر -->
+<h4>المتاجر</h4>
+<select id="storeSelect">
+{% for store in stores %}
+<option value="{{ store['id'] }}">{{ store['name'] }}</option>
+{% endfor %}
+</select>
+<input type="text" id="newStoreName" placeholder="اسم المتجر الجديد">
+<button id="addStoreBtn">إضافة متجر</button>
+<button id="editStoreBtn">تعديل متجر</button>
+<button id="deleteStoreBtn">حذف متجر</button>
+
+<!-- إدارة المنتجات -->
+<h4>المنتجات</h4>
+<select id="productSelect">
+{% for product in products %}
+<option value="{{ product['id'] }}">{{ product['name'] }}</option>
+{% endfor %}
+</select>
+<input type="text" id="newProductName" placeholder="اسم المنتج الجديد">
+<input type="number" id="newProductPrice" placeholder="السعر الأساسي">
+<button id="addProductBtn">إضافة منتج</button>
+<button id="editProductBtn">تعديل منتج</button>
+<button id="deleteProductBtn">حذف منتج</button>
 </div>
 
-<script>
-let products=[];
-let undoStack=[];
-let redoStack=[];
-let currentEdit=null;
-
-let msgPage=0;
-const pageSize=10;
-
-fetch("/get_products")
-.then(r=>r.json())
-.then(data=>{
-    products=data;
-    render();
-    highlight();
-    updateMessage();
-});
-
-function render(){
-    const tb=document.getElementById("product-body");
-    tb.innerHTML="";
-    products.forEach(p=>{
-        let tr=document.createElement("tr");
-        tr.dataset.id=p.id;
-        tr.innerHTML=`
-        <td>${p.name}</td>
-        <td>${p.base}</td>`+
-        p.stores.map((v,i)=>`
-        <td><input class="price-input" type="number"
-            value="${v??""}"
-            data-id="${p.id}"
-            data-store="${i}"
-            onfocus="startEdit(this)"
-            onchange="applyEdit(this)">
-        </td>`).join("");
-        tb.appendChild(tr);
-    });
-}
-
-function startEdit(el){
-    currentEdit={
-        id:el.dataset.id,
-        store:el.dataset.store,
-        old:el.value
-    };
-}
-
-function applyEdit(el){
-    if(!currentEdit) return;
-    undoStack.push({...currentEdit,new:el.value});
-    redoStack=[];
-    currentEdit=null;
-    highlight();
-    updateMessage();
-}
-
-function undo(){
-    if(!undoStack.length) return;
-    const a=undoStack.pop();
-    redoStack.push(a);
-    setCell(a.id,a.store,a.old);
-}
-
-function redo(){
-    if(!redoStack.length) return;
-    const a=redoStack.pop();
-    undoStack.push(a);
-    setCell(a.id,a.store,a.new);
-}
-
-function setCell(id,store,val){
-    const el=document.querySelector(
-        `input[data-id="${id}"][data-store="${store}"]`);
-    if(el) el.value=val;
-    highlight();
-    updateMessage();
-}
-
-function clearStore(idx){
-    document.querySelectorAll(`input[data-store="${idx}"]`).forEach(el=>{
-        if(el.value!==""){
-            undoStack.push({
-                id:el.dataset.id,
-                store:idx,
-                old:el.value,
-                new:""
-            });
-            el.value="";
-        }
-    });
-    redoStack=[];
-    highlight();
-    updateMessage();
-}
-
-function highlight(){
-    document.querySelectorAll("tr[data-id]").forEach(row=>{
-        let vals=[...row.querySelectorAll("input")]
-            .map(i=>parseFloat(i.value)).filter(v=>!isNaN(v));
-        let min=Math.min(...vals);
-        row.querySelectorAll("input").forEach(i=>{
-            i.classList.toggle("lowest",parseFloat(i.value)===min);
-        });
-    });
-}
-
-function updateMessage(){
-    let box=document.getElementById("message-box");
-    let lines=[];
-    let start=msgPage*pageSize;
-    let end=start+pageSize;
-    products.slice(start,end).forEach((p,i)=>{
-        const row=document.querySelectorAll("tr[data-id]")[start+i];
-        if(!row) return;
-        let inputs=[...row.querySelectorAll("input")];
-        let vals=inputs.map(i=>parseFloat(i.value)).filter(v=>!isNaN(v));
-        if(!vals.length) return;
-        let min=Math.min(...vals);
-        inputs.forEach((inp,idx)=>{
-            if(parseFloat(inp.value)===min){
-                const names=["المنافس","الدكان","العثيم","كيان","بنده","أمازون","متاجر السعودية"];
-                lines.push(`${p.name} - ${min} ريال - ${names[idx]} مكة`);
-            }
-        });
-    });
-    box.textContent=lines.join("\n");
-}
-
-function prevMsg(){ if(msgPage>0){msgPage--;updateMessage();}}
-function nextMsg(){ if((msgPage+1)*pageSize<products.length){msgPage++;updateMessage();}}
-function copyMsg(){ navigator.clipboard.writeText(message-box.textContent);}
-
-function saveData(){
-    fetch("/save_prices",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify(products)});
-    alert("تم الحفظ");
-}
-</script>
-
+<script src="/static/script.js"></script>
 </body>
 </html>
